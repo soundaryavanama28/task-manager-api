@@ -1,0 +1,11 @@
+# Downloaded packages (anyone can recreate them with "npm install")
+node_modules/
+
+# The database: contains names, emails and tasks (stays on your computer)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Uploaded documents and project pictures
+uploads/
