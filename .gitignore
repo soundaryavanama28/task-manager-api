@@ -9,3 +9,5 @@ node_modules/
 
 # Uploaded documents and project pictures
 uploads/
+# Secrets: DOS address and token (never upload)
+.env
