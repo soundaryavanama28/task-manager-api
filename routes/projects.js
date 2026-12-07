@@ -296,4 +296,42 @@ router.delete('/:id/members/:memberId', (req, res) => {
   res.status(204).end()
 })
 
-export default router
+// ----- POST /api/projects/:id/members/bulk : add several people at once -----
+// Body: { people: [ { name, email }, ... ] }
+// Each person is added to the team (if new) and then to this project.
+router.post('/:id/members/bulk', (req, res) => {
+  const project = findProject(req.params.id)
+  if (!project) {
+    return res.status(404).json({ error: 'Project not found.' })
+  }
+
+  const people = Array.isArray(req.body?.people) ? req.body.people : []
+  if (people.length === 0) {
+    return res.status(400).json({ error: 'Please select at least one person.' })
+  }
+
+  const findMember = db.prepare('SELECT id FROM team_members WHERE email = ?')
+  const createMember = db.prepare('INSERT INTO team_members (name, email) VALUES (?, ?)')
+  const addToProject = db.prepare(
+    'INSERT OR IGNORE INTO project_members (project_id, member_id) VALUES (?, ?)'
+  )
+
+  for (const person of people) {
+    const name = String(person?.name ?? '').trim()
+    const email = String(person?.email ?? '').trim().toLowerCase()
+    if (name === '' || !email.includes('@')) continue // skip anything invalid
+
+    // Already in the team? Use them. Otherwise add them to the team first.
+    let member = findMember.get(email)
+    if (!member) {
+      const result = createMember.run(name, email)
+      member = { id: result.lastInsertRowid }
+    }
+
+    addToProject.run(project.id, member.id)
+  }
+
+  res.status(201).json(getProjectMembers(project.id))
+})
+
+export default router 
