@@ -102,9 +102,9 @@ async function loadPeopleFromDos() {
   )
   const members = Array.isArray(departmentList) ? departmentList : []
 
-  // 2. Details (email, exit date…) for each person, 5 at a time.
+  // 2. Details (email, exit date…) for each person, 10 at a time.
   //    If one person's details fail, skip that person instead of failing everything.
-  const detailsList = await mapInBatches(members, 5, async (member) => {
+  const detailsList = await mapInBatches(members, 10, async (member) => {
     try {
       return await dosGet(
         `/api/employee/GetEmployeeDetailsById?employeeId=${encodeURIComponent(member.id)}`
@@ -129,32 +129,45 @@ async function loadPeopleFromDos() {
     )
 }
 
-// ===== Remember the DOS list for 30 minutes =====
-const CACHE_TIME_MS = 30 * 60 * 1000
-let cache = { people: null, savedAt: 0, loading: null }
+// ===== Remember the DOS list =====
+// - The list is loaded once when the API starts, so the first search is fast.
+// - After 30 minutes, searches still get the saved list straight away,
+//   and a fresh copy is loaded quietly in the background.
+// - If DOS fails later (e.g. expired token), the saved list keeps working.
+const REFRESH_AFTER_MS = 30 * 60 * 1000
+const cache = { people: null, savedAt: 0, loading: null }
+
+// Start loading from DOS (or join a load that is already running)
+function startLoading() {
+  if (!cache.loading) {
+    cache.loading = loadPeopleFromDos()
+      .then((people) => {
+        cache.people = people
+        cache.savedAt = Date.now()
+        cache.loading = null
+        return people
+      })
+      .catch((err) => {
+        cache.loading = null
+        throw err
+      })
+  }
+  return cache.loading
+}
 
 async function getPeopleFromDos() {
-  // Fresh list already remembered? Use it.
-  if (cache.people && Date.now() - cache.savedAt < CACHE_TIME_MS) {
+  // Saved list? Answer at once. Refresh in the background if it is old.
+  if (cache.people) {
+    if (Date.now() - cache.savedAt > REFRESH_AFTER_MS) {
+      startLoading().catch((err) => {
+        console.log(`People search: background refresh failed (${err.message}) - using the saved list`)
+      })
+    }
     return cache.people
   }
 
-  // Already loading (e.g. several searches typed quickly)? Wait for that same load.
-  if (cache.loading) {
-    return cache.loading
-  }
-
-  cache.loading = loadPeopleFromDos()
-    .then((people) => {
-      cache = { people, savedAt: Date.now(), loading: null }
-      return people
-    })
-    .catch((err) => {
-      cache.loading = null
-      throw err
-    })
-
-  return cache.loading
+  // No saved list yet: wait for the load
+  return startLoading()
 }
 
 // ===== Everyone allowed, from DOS or from the sample list =====
@@ -201,5 +214,12 @@ router.get('/source', (req, res) => {
     departmentNumberSet: DOS_DEPARTMENT_NUMBER !== '',
   })
 })
+
+// ===== Load the list as soon as the API starts =====
+if (USE_DOS) {
+  getPeopleFromDos()
+    .then((people) => console.log(`People search: ${people.length} people loaded from DOS`))
+    .catch((err) => console.log(`People search: could not load from DOS yet - ${err.message}`))
+}
 
 export default router
