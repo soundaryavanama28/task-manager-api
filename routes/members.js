@@ -4,10 +4,13 @@ import db from '../db.js'
 
 const router = Router()
 
+// Only these columns are ever sent to the app (never the password)
+const MEMBER_COLUMNS = 'id, name, email, created_at'
+
 // ----- GET /api/members : list all team members -----
 router.get('/', (req, res) => {
   const members = db
-    .prepare('SELECT * FROM team_members ORDER BY name')
+    .prepare(`SELECT ${MEMBER_COLUMNS} FROM team_members ORDER BY name`)
     .all()
 
   res.json(members)
@@ -35,7 +38,7 @@ router.post('/', (req, res) => {
 
     // Read back the saved member and send it to the user
     const member = db
-      .prepare('SELECT * FROM team_members WHERE id = ?')
+      .prepare(`SELECT ${MEMBER_COLUMNS} FROM team_members WHERE id = ?`)
       .get(result.lastInsertRowid)
 
     res.status(201).json(member)

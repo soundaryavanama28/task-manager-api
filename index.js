@@ -7,6 +7,8 @@ import projectsRouter from './routes/projects.js'
 import tasksRouter from './routes/tasks.js'
 import attachmentsRouter from './routes/attachments.js'
 import directoryRouter from './routes/directory.js'
+import commentsRouter from './routes/comments.js'
+import authRouter, { requireLogin } from './routes/auth.js'
 
 // ===== Create the API app =====
 const app = express()
@@ -29,11 +31,26 @@ app.get('/api/health', (req, res) => {
   })
 })
 
-// ===== Routes =====
+// ===== Routes anyone can use (no login needed) =====
+app.use('/api/auth', authRouter)           // sign up, log in, log out
+
+// ===== The lock: everything below needs a logged-in person =====
+// Project pictures stay open, because the browser loads <img> pictures
+// without our login pass (they are only small logos).
+app.use('/api', (req, res, next) => {
+  const isProjectPicture = req.method === 'GET' && /^\/projects\/\d+\/avatar$/.test(req.path)
+  if (isProjectPicture) {
+    return next()
+  }
+  requireLogin(req, res, next)
+})
+
+// ===== Routes that need login =====
 app.use('/api/members', membersRouter)     // team member endpoints
 app.use('/api/projects', projectsRouter)   // project endpoints
 app.use('/api/tasks', tasksRouter)         // task endpoints
 app.use('/api/directory', directoryRouter) // "Search people" suggestions
+app.use('/api', commentsRouter)            // comments on tasks
 app.use('/api', attachmentsRouter)         // file upload endpoints
 
 // ===== Start the server =====

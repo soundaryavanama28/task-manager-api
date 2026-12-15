@@ -56,6 +56,23 @@ db.exec(`
     size           INTEGER,
     uploaded_at    TEXT NOT NULL DEFAULT (datetime('now'))
   );
+
+    -- Comments on tasks (deleted together with their task)
+  CREATE TABLE IF NOT EXISTS comments (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    author_id   INTEGER REFERENCES team_members(id) ON DELETE SET NULL,
+    body        TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  -- Logged-in sessions: one row per login (deleted on logout)
+  CREATE TABLE IF NOT EXISTS sessions (
+    token       TEXT PRIMARY KEY,
+    member_id   INTEGER NOT NULL REFERENCES team_members(id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    expires_at  TEXT NOT NULL
+  );
 `)
 
 // ===== Helper: add a column to an existing table if it is missing =====
@@ -75,6 +92,8 @@ addColumnIfMissing('tasks', 'number', 'INTEGER')
 addColumnIfMissing('projects', 'last_task_number', 'INTEGER NOT NULL DEFAULT 0')
 addColumnIfMissing('projects', 'project_type', "TEXT NOT NULL DEFAULT 'Software project'")
 addColumnIfMissing('projects', 'avatar', 'TEXT')
+addColumnIfMissing('team_members', 'password_hash', 'TEXT') // empty = no login yet
+addColumnIfMissing('comments', 'edited_at', 'TEXT')         // empty = never edited
 
 // ===== Make sure at least one project exists, and move old data into it =====
 const { count: projectCount } = db.prepare('SELECT COUNT(*) AS count FROM projects').get()
