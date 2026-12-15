@@ -57,13 +57,14 @@ db.exec(`
     uploaded_at    TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
-    -- Comments on tasks (deleted together with their task)
+  -- Comments on tasks (deleted together with their task)
   CREATE TABLE IF NOT EXISTS comments (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     author_id   INTEGER REFERENCES team_members(id) ON DELETE SET NULL,
     body        TEXT NOT NULL,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    edited_at   TEXT
   );
 
   -- Logged-in sessions: one row per login (deleted on logout)
@@ -94,6 +95,9 @@ addColumnIfMissing('projects', 'project_type', "TEXT NOT NULL DEFAULT 'Software 
 addColumnIfMissing('projects', 'avatar', 'TEXT')
 addColumnIfMissing('team_members', 'password_hash', 'TEXT') // empty = no login yet
 addColumnIfMissing('comments', 'edited_at', 'TEXT')         // empty = never edited
+// Who created a task / uploaded a file (empty for things made before login existed)
+addColumnIfMissing('tasks', 'created_by', 'INTEGER REFERENCES team_members(id) ON DELETE SET NULL')
+addColumnIfMissing('attachments', 'uploaded_by', 'INTEGER REFERENCES team_members(id) ON DELETE SET NULL')
 
 // ===== Make sure at least one project exists, and move old data into it =====
 const { count: projectCount } = db.prepare('SELECT COUNT(*) AS count FROM projects').get()

@@ -4,6 +4,7 @@ import multer from 'multer'
 import fs from 'node:fs'
 import path from 'node:path'
 import db from '../db.js'
+import { canRemoveAttachment } from './permissions.js'
 
 const router = Router()
 
@@ -43,19 +44,34 @@ const upload = multer({
 
 // Shared query: attachment details (with friendly names)
 const ATTACHMENT_SELECT = `
-  SELECT id,
-         task_id       AS taskId,
-         original_name AS originalName,
-         mime_type     AS mimeType,
-         size,
-         uploaded_at   AS uploadedAt
-  FROM attachments
+  SELECT a.id,
+         a.task_id       AS taskId,
+         a.original_name AS originalName,
+         a.mime_type     AS mimeType,
+         a.size,
+         a.uploaded_at   AS uploadedAt,
+         a.uploaded_by   AS uploadedBy,
+         u.name          AS uploadedByName
+  FROM attachments a
+  LEFT JOIN team_members u ON u.id = a.uploaded_by
 `
+
+// The task details the permission rules need
+function findTaskForRules(taskId) {
+  return db
+    .prepare('SELECT id, project_id AS projectId, created_by AS createdBy FROM tasks WHERE id = ?')
+    .get(taskId)
+}
+
+// Add "canRemove" so the app knows whether to show "Remove"
+function withPermissions(file, task, userId) {
+  return { ...file, canRemove: canRemoveAttachment(file.uploadedBy, task, userId) }
+}
 
 // ----- POST /api/tasks/:taskId/attachments : upload a file -----
 router.post('/tasks/:taskId/attachments', (req, res) => {
   // 1. Make sure the task exists
-  const task = db.prepare('SELECT id FROM tasks WHERE id = ?').get(req.params.taskId)
+  const task = findTaskForRules(req.params.taskId)
   if (!task) {
     return res.status(404).json({ error: 'Task not found.' })
   }
@@ -76,31 +92,39 @@ router.post('/tasks/:taskId/attachments', (req, res) => {
     // 3. Save the file details in the database
     const result = db
       .prepare(`
-        INSERT INTO attachments (task_id, original_name, stored_name, mime_type, size)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO attachments
+          (task_id, original_name, stored_name, mime_type, size, uploaded_by)
+        VALUES (?, ?, ?, ?, ?, ?)
       `)
-      .run(task.id, req.file.originalname, req.file.filename, req.file.mimetype, req.file.size)
+      .run(
+        task.id,
+        req.file.originalname,
+        req.file.filename,
+        req.file.mimetype,
+        req.file.size,
+        req.user.id // the logged-in person is the uploader
+      )
 
     const attachment = db
-      .prepare(`${ATTACHMENT_SELECT} WHERE id = ?`)
+      .prepare(`${ATTACHMENT_SELECT} WHERE a.id = ?`)
       .get(result.lastInsertRowid)
 
-    res.status(201).json(attachment)
+    res.status(201).json(withPermissions(attachment, task, req.user.id))
   })
 })
 
 // ----- GET /api/tasks/:taskId/attachments : list a task's files -----
 router.get('/tasks/:taskId/attachments', (req, res) => {
-  const task = db.prepare('SELECT id FROM tasks WHERE id = ?').get(req.params.taskId)
+  const task = findTaskForRules(req.params.taskId)
   if (!task) {
     return res.status(404).json({ error: 'Task not found.' })
   }
 
   const attachments = db
-    .prepare(`${ATTACHMENT_SELECT} WHERE task_id = ? ORDER BY uploaded_at`)
+    .prepare(`${ATTACHMENT_SELECT} WHERE a.task_id = ? ORDER BY a.uploaded_at`)
     .all(task.id)
 
-  res.json(attachments)
+  res.json(attachments.map((file) => withPermissions(file, task, req.user.id)))
 })
 
 // ----- GET /api/attachments/:id/download : download a file -----
@@ -123,13 +147,21 @@ router.get('/attachments/:id/download', (req, res) => {
 })
 
 // ----- DELETE /api/attachments/:id : delete a file -----
+// Allowed for the person who uploaded it, or the person who created the task.
 router.delete('/attachments/:id', (req, res) => {
   const file = db
-    .prepare('SELECT stored_name FROM attachments WHERE id = ?')
+    .prepare('SELECT stored_name, task_id, uploaded_by FROM attachments WHERE id = ?')
     .get(req.params.id)
 
   if (!file) {
     return res.status(404).json({ error: 'Attachment not found.' })
+  }
+
+  const task = findTaskForRules(file.task_id)
+  if (!canRemoveAttachment(file.uploaded_by, task, req.user.id)) {
+    return res.status(403).json({
+      error: 'Only the person who uploaded this file, or who created the task, can remove it.',
+    })
   }
 
   // Remove the database record, then the file itself
