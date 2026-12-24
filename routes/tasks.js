@@ -7,6 +7,7 @@ import path from 'node:path'
 import db from '../db.js'
 import { UPLOAD_DIR } from './attachments.js'
 import { isProjectMember, canDeleteTask, canRemoveAttachment } from './permissions.js'
+import { logActivity, logTaskChanges } from './activity.js'
 
 const router = Router()
 
@@ -21,7 +22,7 @@ const CHILD_TYPES = ['subtask', 'bug']
 
 const MAX_SUBTASK_TITLE = 200
 
-// Shared query: task details + project prefix + assignee + creator + counts
+// Shared query: task details + project prefix + assignee + creator + counts + labels
 const TASK_SELECT = `
   SELECT
     t.id,
@@ -228,6 +229,8 @@ router.post('/', (req, res) => {
       req.user.id // the logged-in person is the creator
     )
 
+  logActivity(result.lastInsertRowid, req.user.id, 'created', { type: input.type })
+
   res.status(201).json(withPermissions(findTask(result.lastInsertRowid), req.user.id))
 })
 
@@ -284,7 +287,16 @@ router.post('/:id/subtasks', (req, res) => {
       req.user.id
     )
 
-  res.status(201).json(withPermissions(findTask(result.lastInsertRowid), req.user.id))
+  // History: on the new item ("created") and on the main task ("added subtask THI-9")
+  const created = findTask(result.lastInsertRowid)
+  logActivity(created.id, req.user.id, 'created', { type })
+  logActivity(parent.id, req.user.id, 'child_added', {
+    key: `${created.projectPrefix}-${created.number}`,
+    title: created.title,
+    type,
+  })
+
+  res.status(201).json(withPermissions(created, req.user.id))
 })
 
 // ----- PUT /api/tasks/:id : update a task, subtask or bug (title, description, type, due date, assignee) -----
@@ -307,7 +319,10 @@ router.put('/:id', (req, res) => {
     WHERE id = ?
   `).run(input.title, input.description, input.type, input.dueDate, input.assigneeId, task.id)
 
-  res.json(withPermissions(findTask(task.id), req.user.id))
+  const updated = findTask(task.id)
+  logTaskChanges(task, updated, req.user.id)
+
+  res.json(withPermissions(updated, req.user.id))
 })
 
 // ----- PATCH /api/tasks/:id : change only the title and/or assignee (used for items inside a task) -----
@@ -338,7 +353,10 @@ router.patch('/:id', (req, res) => {
     "UPDATE tasks SET title = ?, assignee_id = ?, updated_at = datetime('now') WHERE id = ?"
   ).run(title, assigneeId, task.id)
 
-  res.json(withPermissions(findTask(task.id), req.user.id))
+  const updated = findTask(task.id)
+  logTaskChanges(task, updated, req.user.id)
+
+  res.json(withPermissions(updated, req.user.id))
 })
 
 // ----- PATCH /api/tasks/:id/status : change only the status -----
@@ -348,15 +366,19 @@ router.patch('/:id/status', (req, res) => {
     return res.status(400).json({ error: `Status must be one of: ${STATUSES.join(', ')}` })
   }
 
-  const result = db
-    .prepare(`UPDATE tasks SET status = ?, updated_at = datetime('now') WHERE id = ?`)
-    .run(status, req.params.id)
-
-  if (result.changes === 0) {
+  const task = findTask(req.params.id)
+  if (!task) {
     return res.status(404).json({ error: 'Task not found.' })
   }
 
-  res.json(withPermissions(findTask(req.params.id), req.user.id))
+  db.prepare(`UPDATE tasks SET status = ?, updated_at = datetime('now') WHERE id = ?`)
+    .run(status, task.id)
+
+  if (task.status !== status) {
+    logActivity(task.id, req.user.id, 'status', { from: task.status, to: status })
+  }
+
+  res.json(withPermissions(findTask(task.id), req.user.id))
 })
 
 // ----- DELETE /api/tasks/:id : delete a task (and its subtasks and files) -----
@@ -381,6 +403,15 @@ router.delete('/:id', (req, res) => {
     .all(task.id, task.id)
 
   db.prepare('DELETE FROM tasks WHERE id = ?').run(task.id) // subtasks are deleted with it
+
+  // History on the main task: "removed subtask THI-9"
+  if (task.parentId !== null) {
+    logActivity(task.parentId, req.user.id, 'child_removed', {
+      key: `${task.projectPrefix}-${task.number}`,
+      title: task.title,
+      type: task.type,
+    })
+  }
 
   for (const file of files) {
     fs.rmSync(path.join(UPLOAD_DIR, file.stored_name), { force: true })

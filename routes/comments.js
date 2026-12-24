@@ -3,6 +3,7 @@
 // Only the person who wrote a comment can edit or delete it.
 import { Router } from 'express'
 import db from '../db.js'
+import { logActivity } from './activity.js'
 
 const router = Router()
 
@@ -85,7 +86,8 @@ router.post('/tasks/:taskId/comments', (req, res) => {
     .prepare('INSERT INTO comments (task_id, author_id, body) VALUES (?, ?, ?)')
     .run(task.id, req.user.id, body)
 
-  res.status(201).json(getComment(result.lastInsertRowid, req.user.id))
+    logActivity(task.id, req.user.id, 'comment_added')
+    res.status(201).json(getComment(result.lastInsertRowid, req.user.id))
 })
 
 // ----- PUT /api/comments/:id : edit your own comment -----

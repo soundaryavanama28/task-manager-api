@@ -82,6 +82,15 @@ db.exec(`
     label_id  INTEGER NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
     PRIMARY KEY (task_id, label_id)
   );
+    -- Activity history: one row per change (who, what, when)
+  CREATE TABLE IF NOT EXISTS activity (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    actor_id    INTEGER REFERENCES team_members(id) ON DELETE SET NULL,
+    action      TEXT NOT NULL,
+    details     TEXT NOT NULL DEFAULT '{}',
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
   -- Logged-in sessions: one row per login (deleted on logout)
   CREATE TABLE IF NOT EXISTS sessions (
     token       TEXT PRIMARY KEY,

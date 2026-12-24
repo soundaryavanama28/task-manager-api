@@ -3,6 +3,7 @@
 // subtasks and bugs.
 import { Router } from 'express'
 import db from '../db.js'
+import { logActivity } from './activity.js'
 
 const router = Router()
 
@@ -92,6 +93,7 @@ router.put('/tasks/:id/labels', (req, res) => {
       .status(400)
       .json({ error: `A task can have at most ${MAX_LABELS_PER_TASK} labels.` })
   }
+
   // Every label must belong to the task's project
   const findLabel = db.prepare('SELECT id FROM labels WHERE id = ? AND project_id = ?')
   for (const id of labelIds) {
@@ -100,6 +102,9 @@ router.put('/tasks/:id/labels', (req, res) => {
     }
   }
 
+  // Remember the old labels (for the history)
+  const before = getTaskLabels(task.id)
+
   // Replace the old labels with the new list
   db.prepare('DELETE FROM task_labels WHERE task_id = ?').run(task.id)
   const addLabel = db.prepare('INSERT OR IGNORE INTO task_labels (task_id, label_id) VALUES (?, ?)')
@@ -107,7 +112,15 @@ router.put('/tasks/:id/labels', (req, res) => {
     addLabel.run(task.id, id)
   }
 
-  res.json(getTaskLabels(task.id))
+  // History: which labels were added / removed
+  const after = getTaskLabels(task.id)
+  const added = after.filter((l) => !before.some((b) => b.id === l.id)).map((l) => l.name)
+  const removed = before.filter((b) => !after.some((l) => l.id === b.id)).map((b) => b.name)
+  if (added.length > 0 || removed.length > 0) {
+    logActivity(task.id, req.user.id, 'labels', { added, removed })
+  }
+
+  res.json(after)
 })
 
 export default router

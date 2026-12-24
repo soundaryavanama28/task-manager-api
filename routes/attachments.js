@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import db from '../db.js'
 import { canRemoveAttachment } from './permissions.js'
+import { logActivity } from './activity.js'
 
 const router = Router()
 
@@ -109,6 +110,8 @@ router.post('/tasks/:taskId/attachments', (req, res) => {
       .prepare(`${ATTACHMENT_SELECT} WHERE a.id = ?`)
       .get(result.lastInsertRowid)
 
+    logActivity(task.id, req.user.id, 'file_added', { name: req.file.originalname })
+
     res.status(201).json(withPermissions(attachment, task, req.user.id))
   })
 })
@@ -150,7 +153,7 @@ router.get('/attachments/:id/download', (req, res) => {
 // Allowed for the person who uploaded it, or the person who created the task.
 router.delete('/attachments/:id', (req, res) => {
   const file = db
-    .prepare('SELECT stored_name, task_id, uploaded_by FROM attachments WHERE id = ?')
+    .prepare('SELECT stored_name, original_name, task_id, uploaded_by FROM attachments WHERE id = ?')
     .get(req.params.id)
 
   if (!file) {
@@ -167,6 +170,8 @@ router.delete('/attachments/:id', (req, res) => {
   // Remove the database record, then the file itself
   db.prepare('DELETE FROM attachments WHERE id = ?').run(req.params.id)
   fs.rmSync(path.join(UPLOAD_DIR, file.stored_name), { force: true })
+
+  logActivity(file.task_id, req.user.id, 'file_removed', { name: file.original_name })
 
   res.status(204).end()
 })
