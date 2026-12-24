@@ -44,7 +44,10 @@ const TASK_SELECT = `
     t.updated_at   AS updatedAt,
     (SELECT COUNT(*) FROM attachments a WHERE a.task_id = t.id) AS attachmentCount,
     (SELECT COUNT(*) FROM tasks s WHERE s.parent_id = t.id) AS subtaskTotal,
-    (SELECT COUNT(*) FROM tasks s WHERE s.parent_id = t.id AND s.status = 'done') AS subtaskDone
+    (SELECT COUNT(*) FROM tasks s WHERE s.parent_id = t.id AND s.status = 'done') AS subtaskDone,
+    (SELECT json_group_array(json_object('id', l.id, 'name', l.name, 'color', l.color))
+       FROM task_labels tl JOIN labels l ON l.id = tl.label_id
+       WHERE tl.task_id = t.id) AS labelsJson
   FROM tasks t
   JOIN projects p ON p.id = t.project_id
   LEFT JOIN team_members m ON m.id = t.assignee_id
@@ -57,9 +60,13 @@ function findTask(id) {
   return db.prepare(`${TASK_SELECT} WHERE t.id = ?`).get(id)
 }
 
-// Add "canDelete" so the app knows whether to show "Delete"
+// Prepare a task for the app:
+// - "labels": a list like [{ id, name, color }], sorted by name
+// - "canDelete": whether the app should show "Delete"
 function withPermissions(task, userId) {
-  return { ...task, canDelete: canDeleteTask(task, userId) }
+  const { labelsJson, ...rest } = task
+  const labels = JSON.parse(labelsJson ?? '[]').sort((a, b) => a.name.localeCompare(b.name))
+  return { ...rest, labels, canDelete: canDeleteTask(task, userId) }
 }
 
 // Take the next number for a project (TM-1, TM-2, …). Subtasks use it too.

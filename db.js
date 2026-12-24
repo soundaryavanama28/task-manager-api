@@ -66,7 +66,22 @@ db.exec(`
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
     edited_at   TEXT
   );
+  -- Labels: coloured tags that belong to one project (e.g. "UI", "Backend")
+  CREATE TABLE IF NOT EXISTS labels (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL COLLATE NOCASE,
+    color       TEXT NOT NULL DEFAULT 'gray',
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (project_id, name)
+  );
 
+  -- Which labels are on which task (a task can have many labels)
+  CREATE TABLE IF NOT EXISTS task_labels (
+    task_id   INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    label_id  INTEGER NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, label_id)
+  );
   -- Logged-in sessions: one row per login (deleted on logout)
   CREATE TABLE IF NOT EXISTS sessions (
     token       TEXT PRIMARY KEY,

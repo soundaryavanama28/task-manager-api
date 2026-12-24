@@ -8,6 +8,7 @@ import tasksRouter from './routes/tasks.js'
 import attachmentsRouter from './routes/attachments.js'
 import directoryRouter from './routes/directory.js'
 import commentsRouter from './routes/comments.js'
+import labelsRouter from './routes/labels.js'
 import authRouter, { requireLogin } from './routes/auth.js'
 
 // ===== Create the API app =====
@@ -51,6 +52,7 @@ app.use('/api/projects', projectsRouter)   // project endpoints
 app.use('/api/tasks', tasksRouter)         // task endpoints
 app.use('/api/directory', directoryRouter) // "Search people" suggestions
 app.use('/api', commentsRouter)            // comments on tasks
+app.use('/api', labelsRouter)              // labels (coloured tags) on tasks
 app.use('/api', attachmentsRouter)         // file upload endpoints
 
 // ===== Start the server =====
