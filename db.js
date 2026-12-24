@@ -98,6 +98,9 @@ addColumnIfMissing('comments', 'edited_at', 'TEXT')         // empty = never edi
 // Who created a task / uploaded a file (empty for things made before login existed)
 addColumnIfMissing('tasks', 'created_by', 'INTEGER REFERENCES team_members(id) ON DELETE SET NULL')
 addColumnIfMissing('attachments', 'uploaded_by', 'INTEGER REFERENCES team_members(id) ON DELETE SET NULL')
+// Task type ('task', 'bug' or 'subtask') and, for subtasks, the main task they belong to
+addColumnIfMissing('tasks', 'type', "TEXT NOT NULL DEFAULT 'task'")
+addColumnIfMissing('tasks', 'parent_id', 'INTEGER REFERENCES tasks(id) ON DELETE CASCADE')
 
 // ===== Make sure at least one project exists, and move old data into it =====
 const { count: projectCount } = db.prepare('SELECT COUNT(*) AS count FROM projects').get()
